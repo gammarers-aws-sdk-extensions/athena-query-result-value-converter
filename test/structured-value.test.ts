@@ -189,11 +189,14 @@ describe('json and composite cell values', () => {
   });
 
   it('should throw when compositeValue is unknown', () => {
+    // CompositeValueKind accepts only 'text' | 'parse'.
+    // 'json' is outside that type and is passed to lock the runtime rejection.
+    const compositeValue = 'json' as 'text';
     expect(() => convert('1', 'value', makeColumn('integer'), {
-      compositeValue: 'json' as 'text',
+      compositeValue,
     })).toThrow(AthenaQueryResultValueConverterArgumentError);
     expect(() => convert(null, 'value', makeColumn('json'), {
-      compositeValue: 'json' as 'text',
+      compositeValue,
     })).toThrow("compositeValue must be 'text' or 'parse'");
   });
 });

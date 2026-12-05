@@ -183,6 +183,8 @@ describe('AthenaQueryResultValueConverter.convertResultSet', () => {
     expect(() =>
       convertResultSet(columns, [], {
         headerRow: 'absent',
+        // CompositeValueKind accepts only 'text' | 'parse'.
+        // 'json' is outside that type and is passed to lock the runtime rejection.
         compositeValue: 'json' as 'text',
       }),
     ).toThrow("compositeValue must be 'text' or 'parse'");
@@ -190,10 +192,16 @@ describe('AthenaQueryResultValueConverter.convertResultSet', () => {
 
   it('should throw when headerRow is missing or unknown', () => {
     expect(() =>
+      // ConvertResultSetOptions requires headerRow.
+      // An empty object is outside that type and is passed to lock the runtime rejection.
       convertResultSet(columns, [], {} as { headerRow: 'present' }),
     ).toThrow(AthenaQueryResultValueConverterArgumentError);
     expect(() =>
-      convertResultSet(columns, [], { headerRow: 'guess' as 'present' }),
+      convertResultSet(columns, [], {
+        // HeaderRowPresence accepts only 'present' | 'absent'.
+        // 'guess' is outside that type and is passed to lock the runtime rejection.
+        headerRow: 'guess' as 'present',
+      }),
     ).toThrow("headerRow must be 'present' or 'absent'");
   });
 });

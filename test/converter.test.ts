@@ -619,6 +619,8 @@ describe('Athena date and time literals', () => {
     ).toThrow(AthenaQueryResultValueConverterArgumentError);
     expect(() =>
       convert('2026-01-01', 'birth_date', makeColumn('date'), {
+        // DateValueKind accepts only 'instant' | 'string'.
+        // 'day' is outside that type and is passed to lock the runtime rejection.
         dateValue: 'day' as 'instant',
       }),
     ).toThrow("dateValue must be 'instant' or 'string'");
