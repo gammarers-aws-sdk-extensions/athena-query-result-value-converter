@@ -25,6 +25,15 @@ describe('value conversion utilities', () => {
     expect(toNumber('')).toBeNull();
     expect(toNumber('   ')).toBeNull();
     expect(toNumber('not-a-number')).toBeNull();
+    expect(toNumber('infinity')).toBeNull();
+    expect(toNumber('+Infinity')).toBeNull();
+    expect(toNumber('nan')).toBeNull();
+  });
+
+  it('toNumber should parse Athena Infinity and NaN', () => {
+    expect(toNumber('Infinity')).toBe(Number.POSITIVE_INFINITY);
+    expect(toNumber(' -Infinity ')).toBe(Number.NEGATIVE_INFINITY);
+    expect(toNumber('NaN')).toBeNaN();
   });
 
   it('toNumber should parse finite numbers', () => {
@@ -204,6 +213,17 @@ describe('AthenaQueryResultValueConverter.convert', () => {
     ['timestamp', 'not-a-date'],
   ] as const)('should keep unparseable %s value %s', (type, raw) => {
     expect(convert(raw, 'n', makeColumn(type))).toBe(raw);
+  });
+
+  it.each([
+    'double',
+    'real',
+    'float',
+  ] as const)('should convert %s Infinity and NaN without throwing', (type) => {
+    const options = { unparseableValueBehavior: 'throw' as const };
+    expect(convert('Infinity', 'n', makeColumn(type), options)).toBe(Number.POSITIVE_INFINITY);
+    expect(convert('-Infinity', 'n', makeColumn(type), options)).toBe(Number.NEGATIVE_INFINITY);
+    expect(convert(' NaN ', 'n', makeColumn(type), options)).toBeNaN();
   });
 
   it('should prefer ColumnInfo precision and scale over decimal(p,s) in Type', () => {

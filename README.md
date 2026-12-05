@@ -173,7 +173,7 @@ Accepted by `AthenaQueryResultValueConverter.convert`.
 
 An unusable `timeZone`, `dateValue`, or `compositeValue` throws `AthenaQueryResultValueConverterArgumentError`.
 
-`tinyint`, `smallint`, `int`, and `integer` become `number` when the cell is a base-10 integer inside that type's range. `bigint` stays a string when it fits in signed 64 bits. `decimal` stays a string, including trailing fractional zeros. Digit limits for `decimal` use `ColumnInfo.Precision` and `ColumnInfo.Scale`, or `decimal(p,s)` on `Type` when those fields are absent. `real`, `float`, and `double` become `number`.
+`tinyint`, `smallint`, `int`, and `integer` become `number` when the cell is a base-10 integer inside that type's range. `bigint` stays a string when it fits in signed 64 bits. `decimal` stays a string, including trailing fractional zeros. Digit limits for `decimal` use `ColumnInfo.Precision` and `ColumnInfo.Scale`, or `decimal(p,s)` on `Type` when those fields are absent. `real`, `float`, and `double` become `number`, including `Infinity`, `-Infinity`, and `NaN`.
 
 `timestamp`, `timestamp(p)`, and the `with time zone` forms accept Athena literals such as `2026-01-01 00:00:00.000` and `2026-01-01 00:00:00.000 Asia/Tokyo`. Precision comes from `ColumnInfo.Precision`, then `(p)`, then 3. Precision above 3 stays the original text, including when `unparseableValueBehavior` is `'throw'`. A repeated local time becomes the earlier instant. A skipped local time is unparseable. `time` and `time(p)` stay text. `date` accepts `YYYY-MM-DD` only.
 

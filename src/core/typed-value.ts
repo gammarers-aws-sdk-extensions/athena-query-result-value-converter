@@ -196,17 +196,31 @@ const significantIntegerDigits = (integerPart: string): number =>
   integerPart.replace(/^0+/, '').length;
 
 /**
- * Safely converts a string value to a finite number.
+ * Athena spellings of non-finite `real`, `float`, and `double` values.
+ * `Number('NaN')` and `Number('not-a-number')` are both `NaN`, so the text is matched first.
+ */
+const NON_FINITE_NUMBER = Object.freeze({
+  POSITIVE_INFINITY: 'Infinity',
+  NEGATIVE_INFINITY: '-Infinity',
+  NAN: 'NaN',
+} as const);
+
+/**
+ * Converts a string value to a number.
  *
- * Returns `null` when the value is `null`, empty/whitespace, or not a finite number.
+ * Returns `null` when the value is `null`, empty/whitespace, or not a number.
+ * `Infinity`, `-Infinity`, and `NaN` are numbers. Other spellings, such as `infinity`, are not.
  *
  * @param value - Raw Athena cell value.
- * @returns A finite number, or `null` when conversion is not possible.
+ * @returns The number, or `null` when conversion is not possible.
  */
 export const toNumber = (value: string | null): number | null => {
   if (value == null) return null;
   const trimmed = value.trim();
   if (trimmed.length === 0) return null;
+  if (trimmed === NON_FINITE_NUMBER.POSITIVE_INFINITY) return Number.POSITIVE_INFINITY;
+  if (trimmed === NON_FINITE_NUMBER.NEGATIVE_INFINITY) return Number.NEGATIVE_INFINITY;
+  if (trimmed === NON_FINITE_NUMBER.NAN) return Number.NaN;
   const n = Number(trimmed);
   return Number.isFinite(n) ? n : null;
 };
