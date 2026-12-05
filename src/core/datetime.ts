@@ -27,7 +27,7 @@ const MS_PER_MINUTE = 60 * MS_PER_SECOND;
  * Minutes to step backward when a wall clock is repeated.
  * The first resolution can land on the later instant. 30 covers `Australia/Lord_Howe`.
  */
-const OVERLAP_LOOKBACK_MINUTES = [15, 20, 30, 45, 60, 90, 120] as const;
+const OVERLAP_LOOKBACK_MINUTES = Object.freeze([15, 20, 30, 45, 60, 90, 120] as const);
 
 const TIMESTAMP_BODY = '(\\d{4})-(\\d{2})-(\\d{2}) (\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d+))?';
 const TIMESTAMP_PATTERN = new RegExp(`^${TIMESTAMP_BODY}$`);

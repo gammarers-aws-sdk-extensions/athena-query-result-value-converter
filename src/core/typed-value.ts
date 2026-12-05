@@ -1,7 +1,6 @@
 import type { ColumnInfo } from '@aws-sdk/client-athena';
 import {
   DEFAULT_TEMPORAL_PRECISION,
-  DEFAULT_TIME_ZONE,
   matchTimeType,
   matchTimestampType,
   resolveTemporalOptions,
@@ -12,14 +11,30 @@ import {
   type TemporalOptions,
 } from './datetime';
 import { AthenaQueryResultValueConverterUnparseableValueError } from './errors';
+import {
+  COMPOSITE_VALUE,
+  DEFAULT_COMPOSITE_VALUE,
+  JSON_TYPE,
+  matchCompositeType,
+  parseCompositeText,
+  parseJsonText,
+  requireCompositeValue,
+  type AthenaStructuredValue,
+  type CompositeValueKind,
+} from './structured-value';
 
 export type { DateValueKind, TemporalOptions, ToDateOptions } from './datetime';
 export { resolveTemporalOptions, toDate };
+export type { AthenaStructuredValue, CompositeValueKind } from './structured-value';
+export { DEFAULT_COMPOSITE_VALUE, requireCompositeValue };
 
 /**
  * A parsed Athena cell value that has been converted based on the column type.
+ *
+ * `json` may be an object or array. `array`, `map`, `row`, and `struct` stay strings
+ * unless {@link CompositeValueKind} is `'parse'`.
  */
-export type AthenaTypedValue = string | number | boolean | Date | null;
+export type AthenaTypedValue = AthenaStructuredValue | Date;
 
 /**
  * Behavior when a cell cannot be converted for its column type.
@@ -35,21 +50,24 @@ export type UnparseableValueBehavior = 'keep' | 'null' | 'throw';
  */
 export const DEFAULT_UNPARSEABLE_VALUE_BEHAVIOR: UnparseableValueBehavior = 'keep';
 
-const TYPE_TINYINT = 'tinyint' as const;
-const TYPE_SMALLINT = 'smallint' as const;
-const TYPE_INT = 'int' as const;
-const TYPE_INTEGER = 'integer' as const;
-const TYPE_BIGINT = 'bigint' as const;
-const TYPE_REAL = 'real' as const;
-const TYPE_FLOAT = 'float' as const;
-const TYPE_DOUBLE = 'double' as const;
-const TYPE_DECIMAL = 'decimal' as const;
-const TYPE_BOOLEAN = 'boolean' as const;
-const TYPE_STRING = 'string' as const;
-const TYPE_VARCHAR_PREFIX = 'varchar' as const;
-const TYPE_CHAR_PREFIX = 'char' as const;
-const TYPE_VARBINARY_PREFIX = 'varbinary' as const;
-const TYPE_DATE = 'date' as const;
+/**
+ * Athena type names compared after normalization.
+ * `json` and composite names stay with their parsers.
+ */
+const SCALAR_TYPE = Object.freeze({
+  TINYINT: 'tinyint',
+  SMALLINT: 'smallint',
+  INT: 'int',
+  INTEGER: 'integer',
+  BIGINT: 'bigint',
+  REAL: 'real',
+  FLOAT: 'float',
+  DOUBLE: 'double',
+  DECIMAL: 'decimal',
+  BOOLEAN: 'boolean',
+  DATE: 'date',
+} as const);
+
 const DECIMAL_TYPE_PREFIX = 'decimal(' as const;
 
 /**
@@ -74,14 +92,20 @@ const SIGNED_INTEGER_PATTERN = /^[+-]?\d+$/;
 const DECIMAL_LITERAL_PATTERN = /^[+-]?(\d+)(?:\.(\d+))?$/;
 const DECIMAL_TYPE_PATTERN = /^decimal(?:\((\d+)(?:\s*,\s*(\d+))?\))?$/;
 
-type SafeIntegerType = 'tinyint' | 'smallint' | 'int' | 'integer';
+type SafeIntegerType =
+  | typeof SCALAR_TYPE.TINYINT
+  | typeof SCALAR_TYPE.SMALLINT
+  | typeof SCALAR_TYPE.INT
+  | typeof SCALAR_TYPE.INTEGER;
 
-const SAFE_INTEGER_RANGE: Record<SafeIntegerType, { readonly min: number; readonly max: number }> = {
-  [TYPE_TINYINT]: { min: TINYINT_MIN, max: TINYINT_MAX },
-  [TYPE_SMALLINT]: { min: SMALLINT_MIN, max: SMALLINT_MAX },
-  [TYPE_INT]: { min: INT_MIN, max: INT_MAX },
-  [TYPE_INTEGER]: { min: INT_MIN, max: INT_MAX },
-};
+const INT_RANGE = Object.freeze({ min: INT_MIN, max: INT_MAX } as const);
+
+const SAFE_INTEGER_RANGE = Object.freeze({
+  [SCALAR_TYPE.TINYINT]: Object.freeze({ min: TINYINT_MIN, max: TINYINT_MAX } as const),
+  [SCALAR_TYPE.SMALLINT]: Object.freeze({ min: SMALLINT_MIN, max: SMALLINT_MAX } as const),
+  [SCALAR_TYPE.INT]: INT_RANGE,
+  [SCALAR_TYPE.INTEGER]: INT_RANGE,
+} as const);
 
 type DecimalBounds = {
   readonly precision: number | undefined;
@@ -105,10 +129,10 @@ const normalizeType = (type: string | undefined): string => {
  * @returns `true` for `tinyint`, `smallint`, `int`, and `integer`.
  */
 const isSafeIntegerType = (type: string): type is SafeIntegerType =>
-  type === TYPE_TINYINT ||
-  type === TYPE_SMALLINT ||
-  type === TYPE_INT ||
-  type === TYPE_INTEGER;
+  type === SCALAR_TYPE.TINYINT ||
+  type === SCALAR_TYPE.SMALLINT ||
+  type === SCALAR_TYPE.INT ||
+  type === SCALAR_TYPE.INTEGER;
 
 /**
  * Returns whether the normalized type is an approximate numeric type.
@@ -117,7 +141,7 @@ const isSafeIntegerType = (type: string): type is SafeIntegerType =>
  * @returns `true` for `real`, `float`, and `double`.
  */
 const isApproximateNumericType = (type: string): boolean =>
-  type === TYPE_REAL || type === TYPE_FLOAT || type === TYPE_DOUBLE;
+  type === SCALAR_TYPE.REAL || type === SCALAR_TYPE.FLOAT || type === SCALAR_TYPE.DOUBLE;
 
 /**
  * Returns whether the normalized type is `decimal` or `decimal(...)`.
@@ -126,7 +150,7 @@ const isApproximateNumericType = (type: string): boolean =>
  * @returns `true` when the type is a decimal.
  */
 const isDecimalType = (type: string): boolean =>
-  type === TYPE_DECIMAL || type.startsWith(DECIMAL_TYPE_PREFIX);
+  type === SCALAR_TYPE.DECIMAL || type.startsWith(DECIMAL_TYPE_PREFIX);
 
 /**
  * Accepts a non-negative integer from column metadata.
@@ -180,17 +204,31 @@ const significantIntegerDigits = (integerPart: string): number =>
   integerPart.replace(/^0+/, '').length;
 
 /**
- * Safely converts a string value to a finite number.
+ * Athena spellings of non-finite `real`, `float`, and `double` values.
+ * `Number('NaN')` and `Number('not-a-number')` are both `NaN`, so the text is matched first.
+ */
+const NON_FINITE_NUMBER = Object.freeze({
+  POSITIVE_INFINITY: 'Infinity',
+  NEGATIVE_INFINITY: '-Infinity',
+  NAN: 'NaN',
+} as const);
+
+/**
+ * Converts a string value to a number.
  *
- * Returns `null` when the value is `null`, empty/whitespace, or not a finite number.
+ * Returns `null` when the value is `null`, empty/whitespace, or not a number.
+ * `Infinity`, `-Infinity`, and `NaN` are numbers. Other spellings, such as `infinity`, are not.
  *
  * @param value - Raw Athena cell value.
- * @returns A finite number, or `null` when conversion is not possible.
+ * @returns The number, or `null` when conversion is not possible.
  */
 export const toNumber = (value: string | null): number | null => {
   if (value == null) return null;
   const trimmed = value.trim();
   if (trimmed.length === 0) return null;
+  if (trimmed === NON_FINITE_NUMBER.POSITIVE_INFINITY) return Number.POSITIVE_INFINITY;
+  if (trimmed === NON_FINITE_NUMBER.NEGATIVE_INFINITY) return Number.NEGATIVE_INFINITY;
+  if (trimmed === NON_FINITE_NUMBER.NAN) return Number.NaN;
   const n = Number(trimmed);
   return Number.isFinite(n) ? n : null;
 };
@@ -339,6 +377,9 @@ const unparseableTypedValue = (
  * precision does not fit in a {@link Date} stays a string as well. `time` stays a
  * string because it has no date. Timestamp text is an Athena literal in
  * `context.timeZone` (default UTC), not a value for {@link Date.parse}.
+ * `json` is parsed as JSON. `__proto__` and `prototype` keys are omitted.
+ * `array`, `map`, `row`, and `struct` stay text
+ * unless `compositeValue` is `'parse'`.
  *
  * @param value - Raw `VarCharValue` (or `null` when missing).
  * @param columnName - Header name used when conversion fails.
@@ -346,6 +387,7 @@ const unparseableTypedValue = (
  * @param unparseable - Whether to keep the original string, return `null`, or throw.
  * @param rowIndex - Optional zero-based row index included when throwing.
  * @param context - Session time zone and date representation. Defaults are UTC and `'instant'`.
+ * @param compositeValue - Whether composite display text stays a string or is split. Default: `'text'`.
  * @returns A typed value, or the original string / `null` when unparseable.
  * @throws {@link AthenaQueryResultValueConverterUnparseableValueError} When `unparseable` is `'throw'` and the cell
  * does not match its column type.
@@ -357,6 +399,7 @@ export const convert = (
   unparseable: UnparseableValueBehavior,
   rowIndex?: number,
   context: TemporalOptions = resolveTemporalOptions({}),
+  compositeValue: CompositeValueKind = DEFAULT_COMPOSITE_VALUE,
 ): AthenaTypedValue => {
   if (value == null) return null;
 
@@ -375,7 +418,7 @@ export const convert = (
     return reject();
   }
 
-  if (normalized === TYPE_BIGINT) {
+  if (normalized === SCALAR_TYPE.BIGINT) {
     const parsed = toBigIntString(value);
     if (parsed != null) return parsed;
     return reject();
@@ -407,7 +450,7 @@ export const convert = (
     return reject();
   }
 
-  if (normalized === TYPE_DATE) {
+  if (normalized === SCALAR_TYPE.DATE) {
     const parsed = toAthenaDate(value, context.dateValue);
     if (parsed != null) return parsed;
     return reject();
@@ -421,47 +464,19 @@ export const convert = (
     return reject();
   }
 
-  return value;
-};
+  if (normalized === JSON_TYPE) {
+    const parsed = parseJsonText(value);
+    if (parsed !== undefined) return parsed;
+    return reject();
+  }
 
-/**
- * Returns whether the Athena type is treated as a string-like type.
- *
- * @param type - Raw Athena column type from metadata.
- * @returns `true` for string/varchar/char/varbinary-like types.
- */
-export const isStringLikeType = (type: string | undefined): boolean => {
-  const normalized = normalizeType(type);
-  return (
-    normalized === TYPE_STRING ||
-    normalized.startsWith(TYPE_VARCHAR_PREFIX) ||
-    normalized.startsWith(TYPE_CHAR_PREFIX) ||
-    normalized.startsWith(TYPE_VARBINARY_PREFIX)
-  );
-};
+  const compositeType = matchCompositeType(normalized);
+  if (compositeType == null) return value;
+  if (compositeValue === COMPOSITE_VALUE.TEXT) return value;
 
-/**
- * Returns whether the normalized type is numeric.
- *
- * This check is looser than typed row conversion. {@link isParseableAsType} uses it
- * to decide whether the cell text looks like a number. Which row is a header is
- * chosen with `headerRow` on `convertResultSet`.
- *
- * @param type - Normalized Athena column type.
- * @returns `true` for integer, floating, and decimal types.
- */
-const isNumericLikeType = (type: string): boolean => {
-  return (
-    type === TYPE_TINYINT ||
-    type === TYPE_SMALLINT ||
-    type === TYPE_INT ||
-    type === TYPE_INTEGER ||
-    type === TYPE_BIGINT ||
-    type === TYPE_REAL ||
-    type === TYPE_FLOAT ||
-    type === TYPE_DOUBLE ||
-    type.startsWith(TYPE_DECIMAL)
-  );
+  const parsed = parseCompositeText(value, compositeType);
+  if (parsed != null) return parsed;
+  return reject();
 };
 
 /**
@@ -471,42 +486,5 @@ const isNumericLikeType = (type: string): boolean => {
  * @returns `true` when the type is `boolean`.
  */
 const isBooleanLikeType = (type: string | undefined): boolean => {
-  return normalizeType(type) === TYPE_BOOLEAN;
-};
-
-/**
- * Returns whether a string value matches the Athena literal for the column type.
- *
- * Date and time checks use the same literals as {@link convert}. A result page's
- * header row is selected with `headerRow` on `convertResultSet`, not by this predicate.
- * Timestamp precision comes from the type string. `ColumnInfo.Precision` is applied by {@link convert}.
- *
- * @param value - Cell value from a row.
- * @param type - Athena column type for that cell.
- * @returns `true` when `value` is acceptable for `type`.
- */
-export const isParseableAsType = (value: string, type: string | undefined): boolean => {
-  const normalized = normalizeType(type);
-  if (isNumericLikeType(normalized)) {
-    return Number.isFinite(Number(value));
-  }
-  if (isBooleanLikeType(normalized)) {
-    return value === 'true' || value === 'false';
-  }
-
-  const timestampType = matchTimestampType(normalized);
-  if (timestampType != null) {
-    const precision = timestampType.typePrecision ?? DEFAULT_TEMPORAL_PRECISION;
-    return toAthenaTimestamp(value, precision, DEFAULT_TIME_ZONE, timestampType.zoneSource) != null;
-  }
-  if (normalized === TYPE_DATE) {
-    return toAthenaDate(value, 'instant') != null;
-  }
-  const timeType = matchTimeType(normalized);
-  if (timeType != null) {
-    const precision = timeType.typePrecision ?? DEFAULT_TEMPORAL_PRECISION;
-    return toAthenaTime(value, precision) != null;
-  }
-  // Complex and string-like types are treated as parseable.
-  return true;
+  return normalizeType(type) === SCALAR_TYPE.BOOLEAN;
 };

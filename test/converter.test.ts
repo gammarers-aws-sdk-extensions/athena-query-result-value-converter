@@ -6,8 +6,7 @@ import {
   AthenaQueryResultValueConverterUnparseableValueError,
 } from '../src';
 
-const { convert, toBoolean, toDate, toNumber, isParseableAsType, isStringLikeType } =
-  AthenaQueryResultValueConverter;
+const { convert, toBoolean, toDate, toNumber } = AthenaQueryResultValueConverter;
 
 const makeColumn = (
   type: string,
@@ -25,6 +24,15 @@ describe('value conversion utilities', () => {
     expect(toNumber('')).toBeNull();
     expect(toNumber('   ')).toBeNull();
     expect(toNumber('not-a-number')).toBeNull();
+    expect(toNumber('infinity')).toBeNull();
+    expect(toNumber('+Infinity')).toBeNull();
+    expect(toNumber('nan')).toBeNull();
+  });
+
+  it('toNumber should parse Athena Infinity and NaN', () => {
+    expect(toNumber('Infinity')).toBe(Number.POSITIVE_INFINITY);
+    expect(toNumber(' -Infinity ')).toBe(Number.NEGATIVE_INFINITY);
+    expect(toNumber('NaN')).toBeNaN();
   });
 
   it('toNumber should parse finite numbers', () => {
@@ -204,6 +212,17 @@ describe('AthenaQueryResultValueConverter.convert', () => {
     ['timestamp', 'not-a-date'],
   ] as const)('should keep unparseable %s value %s', (type, raw) => {
     expect(convert(raw, 'n', makeColumn(type))).toBe(raw);
+  });
+
+  it.each([
+    'double',
+    'real',
+    'float',
+  ] as const)('should convert %s Infinity and NaN without throwing', (type) => {
+    const options = { unparseableValueBehavior: 'throw' as const };
+    expect(convert('Infinity', 'n', makeColumn(type), options)).toBe(Number.POSITIVE_INFINITY);
+    expect(convert('-Infinity', 'n', makeColumn(type), options)).toBe(Number.NEGATIVE_INFINITY);
+    expect(convert(' NaN ', 'n', makeColumn(type), options)).toBeNaN();
   });
 
   it('should prefer ColumnInfo precision and scale over decimal(p,s) in Type', () => {
@@ -600,52 +619,10 @@ describe('Athena date and time literals', () => {
     ).toThrow(AthenaQueryResultValueConverterArgumentError);
     expect(() =>
       convert('2026-01-01', 'birth_date', makeColumn('date'), {
+        // DateValueKind accepts only 'instant' | 'string'.
+        // 'day' is outside that type and is passed to lock the runtime rejection.
         dateValue: 'day' as 'instant',
       }),
     ).toThrow("dateValue must be 'instant' or 'string'");
-  });
-});
-
-describe('type predicates', () => {
-  it.each([
-    ['string', true],
-    ['varchar', true],
-    ['varchar(10)', true],
-    ['char', true],
-    ['char(1)', true],
-    ['varbinary', true],
-    ['integer', false],
-    ['boolean', false],
-    [undefined, false],
-  ] as const)('isStringLikeType(%s) should be %s', (type, expected) => {
-    expect(isStringLikeType(type)).toBe(expected);
-  });
-
-  it.each([
-    ['42', 'integer', true],
-    ['id', 'integer', false],
-    ['true', 'boolean', true],
-    ['yes', 'boolean', false],
-    ['2026-01-01', 'date', true],
-    ['2026', 'date', false],
-    ['January 1, 2026', 'date', false],
-    ['01/02/2026', 'date', false],
-    ['created_at', 'timestamp', false],
-    ['2026-01-01 00:00:00.000', 'timestamp', true],
-    ['2026-01-01T00:00:00.000Z', 'timestamp', false],
-    ['2026-01-01 00:00:00.123456', 'timestamp(6)', true],
-    ['2026-01-01 00:00:00.123456', 'timestamp(3)', false],
-    ['2026-01-01 00:00:00.000 Asia/Tokyo', 'timestamp with time zone', true],
-    ['2026-01-01 00:00:00.000 Not/AZone', 'timestamp with time zone', false],
-    ['2026-03-08 02:30:00.000 America/New_York', 'timestamp with time zone', false],
-    ['12:00:00.000', 'time(3)', true],
-    ['12:00:00', 'time', true],
-    ['12:00:00.1234', 'time', false],
-    ['12:00:00.000000', 'time(6)', true],
-    ['12:00:00.000000', 'time(3)', false],
-    ['Alice', 'varchar', true],
-    ['Alice', undefined, true],
-  ] as const)('isParseableAsType(%s, %s) should be %s', (value, type, expected) => {
-    expect(isParseableAsType(value, type)).toBe(expected);
   });
 });

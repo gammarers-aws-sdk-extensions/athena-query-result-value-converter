@@ -264,7 +264,10 @@
             "--passWithNoTests",
             "--updateSnapshot"
           ],
-          "receiveArgs": true
+          "receiveArgs": true,
+          "env": {
+            "NODE_OPTIONS": "--experimental-vm-modules"
+          }
         },
         {
           "spawn": "eslint"
@@ -279,7 +282,10 @@
           "execArgs": [
             "jest",
             "--watch"
-          ]
+          ],
+          "env": {
+            "NODE_OPTIONS": "--experimental-vm-modules"
+          }
         }
       ]
     },
@@ -343,7 +349,8 @@
             "ts-jest",
             "ts-node",
             "typescript",
-            "@aws-sdk/client-athena"
+            "@aws-sdk/client-athena",
+            "quiet-json-parser"
           ]
         },
         {

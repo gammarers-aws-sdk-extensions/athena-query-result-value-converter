@@ -153,12 +153,55 @@ describe('AthenaQueryResultValueConverter.convertResultSet', () => {
     }
   });
 
+  it('should parse json and composite cells when asked, and skip the header', () => {
+    const pageColumns: ColumnInfo[] = [
+      { Name: 'payload', Type: 'json' },
+      { Name: 'tags', Type: 'array(varchar)' },
+    ];
+    const pageHeader: Row = {
+      Data: [{ VarCharValue: 'payload' }, { VarCharValue: 'tags' }],
+    };
+    const pageRow: Row = {
+      Data: [{ VarCharValue: '{"ok":true}' }, { VarCharValue: '[a, b]' }],
+    };
+
+    expect(convertResultSet(pageColumns, [pageHeader, pageRow], {
+      headerRow: 'present',
+      compositeValue: 'parse',
+      unparseableValueBehavior: 'throw',
+    })).toEqual([
+      {
+        cells: [
+          { name: 'payload', value: { ok: true } },
+          { name: 'tags', value: ['a', 'b'] },
+        ],
+      },
+    ]);
+  });
+
+  it('should throw when compositeValue is unknown', () => {
+    expect(() =>
+      convertResultSet(columns, [], {
+        headerRow: 'absent',
+        // CompositeValueKind accepts only 'text' | 'parse'.
+        // 'json' is outside that type and is passed to lock the runtime rejection.
+        compositeValue: 'json' as 'text',
+      }),
+    ).toThrow("compositeValue must be 'text' or 'parse'");
+  });
+
   it('should throw when headerRow is missing or unknown', () => {
     expect(() =>
+      // ConvertResultSetOptions requires headerRow.
+      // An empty object is outside that type and is passed to lock the runtime rejection.
       convertResultSet(columns, [], {} as { headerRow: 'present' }),
     ).toThrow(AthenaQueryResultValueConverterArgumentError);
     expect(() =>
-      convertResultSet(columns, [], { headerRow: 'guess' as 'present' }),
+      convertResultSet(columns, [], {
+        // HeaderRowPresence accepts only 'present' | 'absent'.
+        // 'guess' is outside that type and is passed to lock the runtime rejection.
+        headerRow: 'guess' as 'present',
+      }),
     ).toThrow("headerRow must be 'present' or 'absent'");
   });
 });

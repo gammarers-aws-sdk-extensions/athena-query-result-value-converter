@@ -5,9 +5,12 @@ import {
 } from './errors';
 import {
   convert,
+  DEFAULT_COMPOSITE_VALUE,
   DEFAULT_UNPARSEABLE_VALUE_BEHAVIOR,
+  requireCompositeValue,
   resolveTemporalOptions,
   type AthenaTypedValue,
+  type CompositeValueKind,
   type DateValueKind,
   type UnparseableValueBehavior,
 } from './typed-value';
@@ -68,6 +71,13 @@ export type ConvertResultSetOptions = {
    * Default: `'instant'`.
    */
   dateValue?: DateValueKind;
+  /**
+   * How to read `array`, `map`, `row`, and `struct` cells.
+   *
+   * Default: `'text'`. `'parse'` splits display text. A comma at bracket depth 0
+   * is an element boundary, including a comma inside an unquoted string.
+   */
+  compositeValue?: CompositeValueKind;
 };
 
 /**
@@ -94,7 +104,7 @@ const requireHeaderRow = (headerRow: string | undefined): HeaderRowPresence => {
  * @param rows - `ResultSet.Rows` for this page only.
  * @param options - Page header flag and the same value options as cell conversion.
  * @returns Data rows. The header row is not included.
- * @throws {@link AthenaQueryResultValueConverterArgumentError} When `headerRow`, `timeZone`, or `dateValue` is unusable.
+ * @throws {@link AthenaQueryResultValueConverterArgumentError} When `headerRow`, `timeZone`, `dateValue`, or `compositeValue` is unusable.
  * @throws {@link AthenaQueryResultValueConverterColumnCountError} When a row's cell count differs from `columns`.
  * @throws {@link AthenaQueryResultValueConverterUnparseableValueError} When a cell does not match its type and
  * `unparseableValueBehavior` is `'throw'`. `rowIndex` is the index in `rows`.
@@ -106,6 +116,7 @@ export const convertResultSet = (
 ): AthenaConvertedRow[] => {
   const headerRow = requireHeaderRow(options?.headerRow);
   const temporal = resolveTemporalOptions(options);
+  const compositeValue = requireCompositeValue(options.compositeValue ?? DEFAULT_COMPOSITE_VALUE);
   const behavior = options.unparseableValueBehavior ?? DEFAULT_UNPARSEABLE_VALUE_BEHAVIOR;
   const columnCount = columns.length;
   const converted: AthenaConvertedRow[] = [];
@@ -125,7 +136,7 @@ export const convertResultSet = (
       const name = column?.Name ?? '';
       cells.push({
         name,
-        value: convert(raw == null ? null : raw, name, column, behavior, rowIndex, temporal),
+        value: convert(raw == null ? null : raw, name, column, behavior, rowIndex, temporal, compositeValue),
       });
     }
     converted.push({ cells });

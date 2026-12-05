@@ -32,7 +32,7 @@
     "organization": false
   },
   "devDependencies": {
-    "@gammarers/projen-projects": "^0.6.3",
+    "@gammarers/projen-projects": "^0.8.3",
     "@stylistic/eslint-plugin": "^2",
     "@types/jest": "^30.0.0",
     "@types/node": "^20",
@@ -51,7 +51,8 @@
     "typescript": "6.0.x"
   },
   "dependencies": {
-    "@aws-sdk/client-athena": "^3.983.0"
+    "@aws-sdk/client-athena": "^3.983.0",
+    "quiet-json-parser": "^0.5.2"
   },
   "keywords": [
     "athena",
