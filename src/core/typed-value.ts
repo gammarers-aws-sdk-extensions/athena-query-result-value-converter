@@ -12,14 +12,30 @@ import {
   type TemporalOptions,
 } from './datetime';
 import { AthenaQueryResultValueConverterUnparseableValueError } from './errors';
+import {
+  COMPOSITE_VALUE,
+  DEFAULT_COMPOSITE_VALUE,
+  JSON_TYPE,
+  matchCompositeType,
+  parseCompositeText,
+  parseJsonText,
+  requireCompositeValue,
+  type AthenaStructuredValue,
+  type CompositeValueKind,
+} from './structured-value';
 
 export type { DateValueKind, TemporalOptions, ToDateOptions } from './datetime';
 export { resolveTemporalOptions, toDate };
+export type { AthenaStructuredValue, CompositeValueKind } from './structured-value';
+export { DEFAULT_COMPOSITE_VALUE, requireCompositeValue };
 
 /**
  * A parsed Athena cell value that has been converted based on the column type.
+ *
+ * `json` may be an object or array. `array`, `map`, `row`, and `struct` stay strings
+ * unless {@link CompositeValueKind} is `'parse'`.
  */
-export type AthenaTypedValue = string | number | boolean | Date | null;
+export type AthenaTypedValue = AthenaStructuredValue | Date;
 
 /**
  * Behavior when a cell cannot be converted for its column type.
@@ -339,6 +355,9 @@ const unparseableTypedValue = (
  * precision does not fit in a {@link Date} stays a string as well. `time` stays a
  * string because it has no date. Timestamp text is an Athena literal in
  * `context.timeZone` (default UTC), not a value for {@link Date.parse}.
+ * `json` is parsed as JSON. `__proto__` and `prototype` keys are omitted.
+ * `array`, `map`, `row`, and `struct` stay text
+ * unless `compositeValue` is `'parse'`.
  *
  * @param value - Raw `VarCharValue` (or `null` when missing).
  * @param columnName - Header name used when conversion fails.
@@ -346,6 +365,7 @@ const unparseableTypedValue = (
  * @param unparseable - Whether to keep the original string, return `null`, or throw.
  * @param rowIndex - Optional zero-based row index included when throwing.
  * @param context - Session time zone and date representation. Defaults are UTC and `'instant'`.
+ * @param compositeValue - Whether composite display text stays a string or is split. Default: `'text'`.
  * @returns A typed value, or the original string / `null` when unparseable.
  * @throws {@link AthenaQueryResultValueConverterUnparseableValueError} When `unparseable` is `'throw'` and the cell
  * does not match its column type.
@@ -357,6 +377,7 @@ export const convert = (
   unparseable: UnparseableValueBehavior,
   rowIndex?: number,
   context: TemporalOptions = resolveTemporalOptions({}),
+  compositeValue: CompositeValueKind = DEFAULT_COMPOSITE_VALUE,
 ): AthenaTypedValue => {
   if (value == null) return null;
 
@@ -421,7 +442,19 @@ export const convert = (
     return reject();
   }
 
-  return value;
+  if (normalized === JSON_TYPE) {
+    const parsed = parseJsonText(value);
+    if (parsed !== undefined) return parsed;
+    return reject();
+  }
+
+  const compositeType = matchCompositeType(normalized);
+  if (compositeType == null) return value;
+  if (compositeValue === COMPOSITE_VALUE.TEXT) return value;
+
+  const parsed = parseCompositeText(value, compositeType);
+  if (parsed != null) return parsed;
+  return reject();
 };
 
 /**

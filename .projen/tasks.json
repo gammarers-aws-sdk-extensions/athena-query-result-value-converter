@@ -343,7 +343,8 @@
             "ts-jest",
             "ts-node",
             "typescript",
-            "@aws-sdk/client-athena"
+            "@aws-sdk/client-athena",
+            "quiet-json-parser"
           ]
         },
         {

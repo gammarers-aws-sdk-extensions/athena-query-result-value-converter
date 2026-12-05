@@ -10,7 +10,9 @@ export { AthenaQueryResultValueConverter } from './converter';
 export type {
   AthenaConvertedCell,
   AthenaConvertedRow,
+  AthenaStructuredValue,
   AthenaTypedValue,
+  CompositeValueKind,
   ConvertOptions,
   ConvertResultSetOptions,
   DateValueKind,

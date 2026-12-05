@@ -153,6 +153,41 @@ describe('AthenaQueryResultValueConverter.convertResultSet', () => {
     }
   });
 
+  it('should parse json and composite cells when asked, and skip the header', () => {
+    const pageColumns: ColumnInfo[] = [
+      { Name: 'payload', Type: 'json' },
+      { Name: 'tags', Type: 'array(varchar)' },
+    ];
+    const pageHeader: Row = {
+      Data: [{ VarCharValue: 'payload' }, { VarCharValue: 'tags' }],
+    };
+    const pageRow: Row = {
+      Data: [{ VarCharValue: '{"ok":true}' }, { VarCharValue: '[a, b]' }],
+    };
+
+    expect(convertResultSet(pageColumns, [pageHeader, pageRow], {
+      headerRow: 'present',
+      compositeValue: 'parse',
+      unparseableValueBehavior: 'throw',
+    })).toEqual([
+      {
+        cells: [
+          { name: 'payload', value: { ok: true } },
+          { name: 'tags', value: ['a', 'b'] },
+        ],
+      },
+    ]);
+  });
+
+  it('should throw when compositeValue is unknown', () => {
+    expect(() =>
+      convertResultSet(columns, [], {
+        headerRow: 'absent',
+        compositeValue: 'json' as 'text',
+      }),
+    ).toThrow("compositeValue must be 'text' or 'parse'");
+  });
+
   it('should throw when headerRow is missing or unknown', () => {
     expect(() =>
       convertResultSet(columns, [], {} as { headerRow: 'present' }),
