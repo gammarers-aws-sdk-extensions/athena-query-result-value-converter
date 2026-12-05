@@ -1,7 +1,6 @@
 import type { ColumnInfo } from '@aws-sdk/client-athena';
 import {
   DEFAULT_TEMPORAL_PRECISION,
-  DEFAULT_TIME_ZONE,
   matchTimeType,
   matchTimestampType,
   resolveTemporalOptions,
@@ -61,10 +60,6 @@ const TYPE_FLOAT = 'float' as const;
 const TYPE_DOUBLE = 'double' as const;
 const TYPE_DECIMAL = 'decimal' as const;
 const TYPE_BOOLEAN = 'boolean' as const;
-const TYPE_STRING = 'string' as const;
-const TYPE_VARCHAR_PREFIX = 'varchar' as const;
-const TYPE_CHAR_PREFIX = 'char' as const;
-const TYPE_VARBINARY_PREFIX = 'varbinary' as const;
 const TYPE_DATE = 'date' as const;
 const DECIMAL_TYPE_PREFIX = 'decimal(' as const;
 
@@ -472,46 +467,6 @@ export const convert = (
 };
 
 /**
- * Returns whether the Athena type is treated as a string-like type.
- *
- * @param type - Raw Athena column type from metadata.
- * @returns `true` for string/varchar/char/varbinary-like types.
- */
-export const isStringLikeType = (type: string | undefined): boolean => {
-  const normalized = normalizeType(type);
-  return (
-    normalized === TYPE_STRING ||
-    normalized.startsWith(TYPE_VARCHAR_PREFIX) ||
-    normalized.startsWith(TYPE_CHAR_PREFIX) ||
-    normalized.startsWith(TYPE_VARBINARY_PREFIX)
-  );
-};
-
-/**
- * Returns whether the normalized type is numeric.
- *
- * This check is looser than typed row conversion. {@link isParseableAsType} uses it
- * to decide whether the cell text looks like a number. Which row is a header is
- * chosen with `headerRow` on `convertResultSet`.
- *
- * @param type - Normalized Athena column type.
- * @returns `true` for integer, floating, and decimal types.
- */
-const isNumericLikeType = (type: string): boolean => {
-  return (
-    type === TYPE_TINYINT ||
-    type === TYPE_SMALLINT ||
-    type === TYPE_INT ||
-    type === TYPE_INTEGER ||
-    type === TYPE_BIGINT ||
-    type === TYPE_REAL ||
-    type === TYPE_FLOAT ||
-    type === TYPE_DOUBLE ||
-    type.startsWith(TYPE_DECIMAL)
-  );
-};
-
-/**
  * Returns whether the Athena type is treated as a boolean type.
  *
  * @param type - Raw or normalized Athena column type.
@@ -519,41 +474,4 @@ const isNumericLikeType = (type: string): boolean => {
  */
 const isBooleanLikeType = (type: string | undefined): boolean => {
   return normalizeType(type) === TYPE_BOOLEAN;
-};
-
-/**
- * Returns whether a string value matches the Athena literal for the column type.
- *
- * Date and time checks use the same literals as {@link convert}. A result page's
- * header row is selected with `headerRow` on `convertResultSet`, not by this predicate.
- * Timestamp precision comes from the type string. `ColumnInfo.Precision` is applied by {@link convert}.
- *
- * @param value - Cell value from a row.
- * @param type - Athena column type for that cell.
- * @returns `true` when `value` is acceptable for `type`.
- */
-export const isParseableAsType = (value: string, type: string | undefined): boolean => {
-  const normalized = normalizeType(type);
-  if (isNumericLikeType(normalized)) {
-    return Number.isFinite(Number(value));
-  }
-  if (isBooleanLikeType(normalized)) {
-    return value === 'true' || value === 'false';
-  }
-
-  const timestampType = matchTimestampType(normalized);
-  if (timestampType != null) {
-    const precision = timestampType.typePrecision ?? DEFAULT_TEMPORAL_PRECISION;
-    return toAthenaTimestamp(value, precision, DEFAULT_TIME_ZONE, timestampType.zoneSource) != null;
-  }
-  if (normalized === TYPE_DATE) {
-    return toAthenaDate(value, 'instant') != null;
-  }
-  const timeType = matchTimeType(normalized);
-  if (timeType != null) {
-    const precision = timeType.typePrecision ?? DEFAULT_TEMPORAL_PRECISION;
-    return toAthenaTime(value, precision) != null;
-  }
-  // Complex and string-like types are treated as parseable.
-  return true;
 };

@@ -6,8 +6,7 @@ import {
   AthenaQueryResultValueConverterUnparseableValueError,
 } from '../src';
 
-const { convert, toBoolean, toDate, toNumber, isParseableAsType, isStringLikeType } =
-  AthenaQueryResultValueConverter;
+const { convert, toBoolean, toDate, toNumber } = AthenaQueryResultValueConverter;
 
 const makeColumn = (
   type: string,
@@ -623,49 +622,5 @@ describe('Athena date and time literals', () => {
         dateValue: 'day' as 'instant',
       }),
     ).toThrow("dateValue must be 'instant' or 'string'");
-  });
-});
-
-describe('type predicates', () => {
-  it.each([
-    ['string', true],
-    ['varchar', true],
-    ['varchar(10)', true],
-    ['char', true],
-    ['char(1)', true],
-    ['varbinary', true],
-    ['integer', false],
-    ['boolean', false],
-    [undefined, false],
-  ] as const)('isStringLikeType(%s) should be %s', (type, expected) => {
-    expect(isStringLikeType(type)).toBe(expected);
-  });
-
-  it.each([
-    ['42', 'integer', true],
-    ['id', 'integer', false],
-    ['true', 'boolean', true],
-    ['yes', 'boolean', false],
-    ['2026-01-01', 'date', true],
-    ['2026', 'date', false],
-    ['January 1, 2026', 'date', false],
-    ['01/02/2026', 'date', false],
-    ['created_at', 'timestamp', false],
-    ['2026-01-01 00:00:00.000', 'timestamp', true],
-    ['2026-01-01T00:00:00.000Z', 'timestamp', false],
-    ['2026-01-01 00:00:00.123456', 'timestamp(6)', true],
-    ['2026-01-01 00:00:00.123456', 'timestamp(3)', false],
-    ['2026-01-01 00:00:00.000 Asia/Tokyo', 'timestamp with time zone', true],
-    ['2026-01-01 00:00:00.000 Not/AZone', 'timestamp with time zone', false],
-    ['2026-03-08 02:30:00.000 America/New_York', 'timestamp with time zone', false],
-    ['12:00:00.000', 'time(3)', true],
-    ['12:00:00', 'time', true],
-    ['12:00:00.1234', 'time', false],
-    ['12:00:00.000000', 'time(6)', true],
-    ['12:00:00.000000', 'time(3)', false],
-    ['Alice', 'varchar', true],
-    ['Alice', undefined, true],
-  ] as const)('isParseableAsType(%s, %s) should be %s', (value, type, expected) => {
-    expect(isParseableAsType(value, type)).toBe(expected);
   });
 });

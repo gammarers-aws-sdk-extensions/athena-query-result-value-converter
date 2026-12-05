@@ -15,7 +15,6 @@ A TypeScript library that converts Amazon Athena query result cells and result-s
 * **Result pages**: `convertResultSet` turns one `GetQueryResults` page into rows. `headerRow` says whether that page still starts with column names.
 * **Safe helpers**: `toNumber`, `toBoolean`, and `toDate` for `string | null` values. `toDate` accepts Athena timestamp and `YYYY-MM-DD` literals.
 * **Unparseable value handling**: `keep` (default), `null`, or `throw` with a typed error.
-* **Type predicates**: `isStringLikeType` and `isParseableAsType` use the same literals as `convert`.
 
 ## Installation
 

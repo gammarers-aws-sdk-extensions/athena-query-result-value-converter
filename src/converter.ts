@@ -8,8 +8,6 @@ import {
 } from './core/result-set';
 import {
   convert as convertImpl,
-  isParseableAsType,
-  isStringLikeType,
   DEFAULT_COMPOSITE_VALUE,
   DEFAULT_UNPARSEABLE_VALUE_BEHAVIOR,
   requireCompositeValue,
@@ -149,6 +147,4 @@ export const AthenaQueryResultValueConverter = {
   toNumber,
   toBoolean,
   toDate,
-  isStringLikeType,
-  isParseableAsType,
 } as const;
